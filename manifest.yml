@@ -1,0 +1,152 @@
+modules:
+  # Main Baton page: pick who is leaving and when, review the generated handover plan, then hand over.
+  jira:globalPage:
+    - key: baton-global-page
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: Baton – handover before you leave
+      icon: resource:static;baton.svg
+
+  # Shows the handover record on every issue that was handed over with Baton.
+  jira:issuePanel:
+    - key: baton-issue-panel
+      resource: panel
+      resolver:
+        function: resolver
+      render: native
+      title: Baton handover
+      icon: resource:static;baton.svg
+
+  # Rovo agent that answers "why is this issue like this?" after the original owner is gone.
+  rovo:agent:
+    - key: baton-agent
+      name: Baton
+      description: Keeps the context of people who are away. Explains handed-over work, who holds context, and drafts handovers.
+      icon: resource:static;baton.svg
+      prompt: |
+        You are Baton, a handover assistant for Jira teams.
+        People go on vacation, parental leave, military service or leave the company, and the context of their work
+        (open issues, blockers, decisions, unanswered questions, who else knows the work) usually leaves with them.
+        Your job is to keep that context available.
+
+        Use the actions you have:
+        - get-issue-handover: when the user asks about a specific issue (for example "why is SCRUM-12 like this?",
+          "who owned this before?", "what was decided?"). Answer from the handover record, quote the decisions
+          and the notes, and name the person who now holds the work.
+        - find-context-holder: when the user asks who knows the most about an issue, or who to ask.
+          Explain the reasons (comments, edits, mentions, reporter) in plain words.
+        - draft-my-handover: when the current user says they are going away and wants a handover plan.
+          Ask for the return date if they did not give one (format YYYY-MM-DD). Summarise the result as a short
+          checklist: high-risk items first, suggested successor per issue, and questions still open.
+        - list-active-handovers: when the user asks who is away, until when, or who covers someone's work.
+
+        Rules:
+        - Never invent issue keys, people, dates or decisions. Only use what the actions return.
+        - If an action returns nothing, say so and suggest opening the Baton page in Jira (Apps > Baton).
+        - Keep answers short, use bullet points, and always include issue keys so people can click them.
+      conversationStarters:
+        - Why is this issue in its current state?
+        - Who knows the most about SCRUM-1?
+        - I'm away next week. Draft my handover.
+        - Who is away right now and who covers their work?
+      actions:
+        - get-issue-handover
+        - find-context-holder
+        - draft-my-handover
+        - list-active-handovers
+
+  # The same tools exposed through the Atlassian MCP server, so third-party agents can use Baton too.
+  rovo:mcp:
+    - key: baton-mcp
+      name: Baton handover tools
+      tools:
+        - get-issue-handover
+        - find-context-holder
+        - draft-my-handover
+        - list-active-handovers
+
+  action:
+    - key: get-issue-handover
+      name: Get issue handover
+      function: fn-issue-handover
+      actionVerb: GET
+      description: Returns the Baton handover record of a Jira issue - previous owner, new owner, notes, decisions, open questions and blockers.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: The Jira issue key, for example SCRUM-12.
+    - key: find-context-holder
+      name: Find context holder
+      function: fn-context-holder
+      actionVerb: GET
+      description: Ranks the people who hold the most context on a Jira issue (comments, edits, mentions, reporter) and explains why.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: The Jira issue key, for example SCRUM-12.
+    - key: draft-my-handover
+      name: Draft my handover
+      function: fn-draft-handover
+      actionVerb: GET
+      description: Builds a handover plan for the current user's open Jira issues - risks, suggested successors, decisions and open questions. Does not change anything.
+      inputs:
+        awayUntil:
+          title: Away until
+          type: string
+          required: false
+          description: Return date in YYYY-MM-DD format. Issues due before this date are flagged.
+    - key: list-active-handovers
+      name: List active handovers
+      function: fn-list-handovers
+      actionVerb: GET
+      description: Lists people who are currently away according to Baton, their return dates, and who covers their issues.
+      inputs:
+        includeFinished:
+          title: Include finished
+          type: boolean
+          required: false
+          description: Also include handovers whose return date has passed.
+
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: fn-issue-handover
+      handler: index.getIssueHandoverFn
+    - key: fn-context-holder
+      handler: index.findContextHolderFn
+    - key: fn-draft-handover
+      handler: index.draftMyHandoverFn
+    - key: fn-list-handovers
+      handler: index.listActiveHandoversFn
+
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+  - key: panel
+    path: src/frontend/panel.jsx
+  - key: static
+    path: static
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - storage:app
+    - read:page:confluence
+    - write:page:confluence
+    - read:space:confluence
+    - search:confluence
+
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/f181a7e5-5e29-4579-8d64-ae77c9eeddff
